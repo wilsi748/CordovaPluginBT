@@ -1,6 +1,7 @@
 package com.megster.cordova;
 
 import android.Manifest;
+import android.os.Build;
 import android.content.pm.PackageManager;
 
 import android.app.Activity;
@@ -87,7 +88,32 @@ public class BluetoothSerial extends CordovaPlugin {
     // Android 23 requires user to explicitly grant permission for location to discover unpaired
     private static final String ACCESS_COARSE_LOCATION = Manifest.permission.ACCESS_COARSE_LOCATION;
     private static final int CHECK_PERMISSIONS_REQ_CODE = 2;
+    private static final int STARTUP_PERMISSIONS_REQ_CODE = 100;
     private CallbackContext permissionCallback;
+
+    @Override
+    protected void pluginInitialize() {
+        super.pluginInitialize();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Android 12+ (API 31+)
+            String[] permissions = {
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT
+            };
+            if (!cordova.hasPermission(Manifest.permission.BLUETOOTH_SCAN) ||
+                !cordova.hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+                cordova.requestPermissions(this, STARTUP_PERMISSIONS_REQ_CODE, permissions);
+            }
+        } else {
+            // Android 11 and below
+            if (!cordova.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                cordova.requestPermissions(this, STARTUP_PERMISSIONS_REQ_CODE, new String[]{
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                });
+            }
+        }
+    }
 
     @Override
     public boolean execute(String action, CordovaArgs args, CallbackContext callbackContext) throws JSONException {
