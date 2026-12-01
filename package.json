@@ -1,6 +1,6 @@
 {
   "name": "@fm2026/cordova-plugin-bt-serial",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Bluetooth Serial Communication Plugin",
   "keywords": [
     "cordova",
