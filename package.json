@@ -1,20 +1,7 @@
 {
-  "name": "cordova-plugin-bluetooth-serial",
-  "version": "0.4.7",
+  "name": "cordova-plugin-bt-serial",
+  "version": "0.0.1",
   "description": "Bluetooth Serial Communication Plugin",
-  "main": "./www/bluetoothSerial.js",
-  "cordova": {
-    "id": "cordova-plugin-bluetooth-serial",
-    "platforms": [
-      "android",
-      "ios",
-      "wp8"
-    ]
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/don/BluetoothSerial.git"
-  },
   "keywords": [
     "cordova",
     "bluetooth",
@@ -23,10 +10,30 @@
     "arduino",
     "ecosystem:cordova"
   ],
-  "author": "Don Coleman <don.coleman@gmail.com>",
-  "license": "Apache-2.0",
+  "homepage": "https://github.com/don/BluetoothSerial#readme",
   "bugs": {
     "url": "https://github.com/don/BluetoothSerial/issues"
   },
-  "homepage": "https://github.com/don/BluetoothSerial#readme"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wilsi748/CordovaPluginBT.git"
+  },
+  "license": "Apache-2.0",
+  "author": "Don Coleman <don.coleman@gmail.com>",
+  "type": "commonjs",
+  "main": "./www/bluetoothSerial.js",
+  "directories": {
+    "example": "examples"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "cordova": {
+    "id": "cordova-plugin-bluetooth-serial",
+    "platforms": [
+      "android",
+      "ios",
+      "wp8"
+    ]
+  }
 }
