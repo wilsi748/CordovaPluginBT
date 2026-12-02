@@ -67,6 +67,7 @@ public class BluetoothSerial extends CordovaPlugin {
     private static final String SET_NAME = "setName";
     private static final String SET_DISCOVERABLE = "setDiscoverable";
     private static final String TAP_TO_CONNECT = "tapToConnect";
+    private static final String GET_NFC_STATUS = "getNfcStatus";
 
     // callbacks
     private CallbackContext connectCallback;
@@ -79,7 +80,8 @@ public class BluetoothSerial extends CordovaPlugin {
     private BluetoothSerialService bluetoothSerialService;
     private NfcAdapter nfcAdapter;
     private volatile CallbackContext nfcCallbackContext;
-    private boolean nfcReaderModeEnabled;
+    private volatile boolean nfcReaderModeEnabled;
+    private volatile long lastNfcTagDetectedAt;
     private BroadcastReceiver bondReceiver;
 
     private static final Pattern ZEBRA_MAC_PATTERN =
@@ -183,6 +185,10 @@ public class BluetoothSerial extends CordovaPlugin {
         } else if (action.equals(TAP_TO_CONNECT)) {
 
             tapToConnect(callbackContext);
+
+        } else if (action.equals(GET_NFC_STATUS)) {
+
+            callbackContext.success(getNfcStatus());
 
         } else if (action.equals(DISCONNECT)) {
 
@@ -414,6 +420,7 @@ public class BluetoothSerial extends CordovaPlugin {
     }
 
     private void handleNfcTag(Tag tag) {
+        lastNfcTagDetectedAt = System.currentTimeMillis();
         final CallbackContext callback;
         synchronized (this) {
             callback = nfcCallbackContext;
@@ -442,6 +449,19 @@ public class BluetoothSerial extends CordovaPlugin {
         }
 
         pairAndConnect(macAddress, true, callback);
+    }
+
+    private JSONObject getNfcStatus() throws JSONException {
+        Activity activity = cordova.getActivity();
+        nfcAdapter = NfcAdapter.getDefaultAdapter(activity);
+
+        JSONObject status = new JSONObject();
+        status.put("supported", nfcAdapter != null);
+        status.put("enabled", nfcAdapter != null && nfcAdapter.isEnabled());
+        status.put("readerModeActive", nfcReaderModeEnabled);
+        status.put("tapToConnectPending", nfcCallbackContext != null);
+        status.put("lastTagDetectedAt", lastNfcTagDetectedAt);
+        return status;
     }
 
     private String extractMacFromNdef(NdefMessage message) {

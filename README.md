@@ -95,6 +95,12 @@ Read a supported NFC tag, pair with its Bluetooth device if needed, and connect 
 
 The callback behaves like `connect`: success is called when the Bluetooth connection is established; failure is called if NFC reading, pairing, or connecting fails. The app must be in the foreground. This supports NDEF records containing a Bluetooth MAC address, including Zebra-style `mB=001122AABBCC` values. It does not implement Bluetooth NFC out-of-band pairing.
 
+Use `getNfcStatus` to inspect NFC state on Android:
+
+    bluetoothSerial.getNfcStatus(success, failure);
+
+It returns `supported`, `enabled`, `readerModeActive`, `tapToConnectPending`, and `lastTagDetectedAt` (a Unix timestamp in milliseconds, or `0` if no tag has been detected since the app started). `readerModeActive` is the plugin's state flag; Android does not expose a public reader-mode status query.
+
 ## connectInsecure
 
 Connect insecurely to a Bluetooth device.
