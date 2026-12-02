@@ -377,7 +377,8 @@ public class BluetoothSerial extends CordovaPlugin {
                     int flags = NfcAdapter.FLAG_READER_NFC_A
                         | NfcAdapter.FLAG_READER_NFC_B
                         | NfcAdapter.FLAG_READER_NFC_F
-                        | NfcAdapter.FLAG_READER_NFC_V;
+                        | NfcAdapter.FLAG_READER_NFC_V
+                        | NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS;
                     nfcAdapter.enableReaderMode(activity, nfcReaderCallback, flags, null);
                     nfcReaderModeEnabled = true;
                 } catch (RuntimeException e) {
@@ -413,11 +414,18 @@ public class BluetoothSerial extends CordovaPlugin {
     }
 
     private void handleNfcTag(Tag tag) {
-        final CallbackContext callback = nfcCallbackContext;
-        if (callback == null) {
-            return;
+        final CallbackContext callback;
+        synchronized (this) {
+            callback = nfcCallbackContext;
+            if (callback == null) {
+                return;
+            }
+            // Consume the tap before reading so duplicate reader callbacks cannot
+            // start more than one pairing/connection attempt.
+            nfcCallbackContext = null;
         }
 
+        stopNfcReaderMode();
         String macAddress = null;
         try {
             Ndef ndef = Ndef.get(tag);
@@ -428,8 +436,6 @@ public class BluetoothSerial extends CordovaPlugin {
             Log.e(TAG, "Error reading NFC tag", e);
         }
 
-        nfcCallbackContext = null;
-        stopNfcReaderMode();
         if (macAddress == null) {
             callback.error("The NFC tag does not contain a supported Bluetooth address.");
             return;
