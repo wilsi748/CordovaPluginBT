@@ -723,7 +723,7 @@ public class BluetoothSerial extends CordovaPlugin {
             callbackContext.sendPluginResult(result);
 
         } else {
-            callbackContext.error("Could not connect to " + macAddress);
+            callbackContext.error("Could not connect to Bluetooth device.");
         }
     }
 
