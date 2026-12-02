@@ -15,7 +15,7 @@ module.exports = {
         cordova.exec(success, failure, "BluetoothSerial", "tapToConnect", []);
     },
 
-    // Android only - return NFC support, power, reader-mode, and last-tag status.
+    // Android only - return NFC support, power, foreground-dispatch, and last-tag status.
     getNfcStatus: function (success, failure) {
         cordova.exec(success, failure, "BluetoothSerial", "getNfcStatus", []);
     },

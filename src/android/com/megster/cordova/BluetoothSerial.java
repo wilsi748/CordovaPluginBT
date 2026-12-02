@@ -1,6 +1,7 @@
 package com.megster.cordova;
 
 import android.Manifest;
+import android.app.PendingIntent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.nfc.NdefMessage;
@@ -80,22 +81,16 @@ public class BluetoothSerial extends CordovaPlugin {
     private BluetoothSerialService bluetoothSerialService;
     private NfcAdapter nfcAdapter;
     private volatile CallbackContext nfcCallbackContext;
-    private volatile boolean nfcReaderModeEnabled;
+    private volatile boolean nfcForegroundDispatchEnabled;
     private volatile long lastNfcTagDetectedAt;
     private BroadcastReceiver bondReceiver;
+    private PendingIntent nfcDispatchPendingIntent;
 
     private static final Pattern ZEBRA_MAC_PATTERN =
         Pattern.compile("(?i)mB=([0-9a-f]{12})(?![0-9a-f])");
     private static final Pattern MAC_PATTERN = Pattern.compile(
         "(?i)(?<![0-9a-f])([0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{12})(?![0-9a-f])"
     );
-
-    private final NfcAdapter.ReaderCallback nfcReaderCallback = new NfcAdapter.ReaderCallback() {
-        @Override
-        public void onTagDiscovered(Tag tag) {
-            handleNfcTag(tag);
-        }
-    };
 
     // Debugging
     private static final String TAG = "BluetoothSerial";
@@ -333,7 +328,7 @@ public class BluetoothSerial extends CordovaPlugin {
 
     @Override
     public void onPause(boolean multitasking) {
-        stopNfcReaderMode();
+        stopNfcForegroundDispatch();
         super.onPause(multitasking);
     }
 
@@ -344,9 +339,8 @@ public class BluetoothSerial extends CordovaPlugin {
             nfcAdapter = NfcAdapter.getDefaultAdapter(cordova.getActivity());
         }
         if (nfcAdapter != null && nfcAdapter.isEnabled()) {
-            // Claim NFC tags while the app is foregrounded so Android does not
-            // launch another app for URI records when no tap-to-connect is pending.
-            startNfcReaderMode();
+            // Take priority over normal NFC intent dispatch while the app is foregrounded.
+            startNfcForegroundDispatch();
         }
     }
 
@@ -368,27 +362,36 @@ public class BluetoothSerial extends CordovaPlugin {
         }
 
         nfcCallbackContext = callbackContext;
-        startNfcReaderMode();
+        startNfcForegroundDispatch();
     }
 
-    private void startNfcReaderMode() {
+    private void startNfcForegroundDispatch() {
         final Activity activity = cordova.getActivity();
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (nfcReaderModeEnabled || nfcAdapter == null || !nfcAdapter.isEnabled()) {
+                if (nfcForegroundDispatchEnabled || nfcAdapter == null || !nfcAdapter.isEnabled()) {
                     return;
                 }
                 try {
-                    int flags = NfcAdapter.FLAG_READER_NFC_A
-                        | NfcAdapter.FLAG_READER_NFC_B
-                        | NfcAdapter.FLAG_READER_NFC_F
-                        | NfcAdapter.FLAG_READER_NFC_V
-                        | NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS;
-                    nfcAdapter.enableReaderMode(activity, nfcReaderCallback, flags, null);
-                    nfcReaderModeEnabled = true;
+                    Intent dispatchIntent = new Intent(activity, activity.getClass());
+                    dispatchIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    int pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        pendingIntentFlags |= PendingIntent.FLAG_MUTABLE;
+                    }
+                    nfcDispatchPendingIntent = PendingIntent.getActivity(
+                        activity, 0, dispatchIntent, pendingIntentFlags);
+
+                    IntentFilter ndefFilter = new IntentFilter(NfcAdapter.ACTION_NDEF_DISCOVERED);
+                    ndefFilter.addDataScheme("http");
+                    ndefFilter.addDataScheme("https");
+                    IntentFilter tagFilter = new IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED);
+                    nfcAdapter.enableForegroundDispatch(activity, nfcDispatchPendingIntent,
+                        new IntentFilter[] { ndefFilter, tagFilter }, null);
+                    nfcForegroundDispatchEnabled = true;
                 } catch (RuntimeException e) {
-                    Log.e(TAG, "Unable to start NFC reader mode", e);
+                    Log.e(TAG, "Unable to start NFC foreground dispatch", e);
                     CallbackContext callback = nfcCallbackContext;
                     nfcCallbackContext = null;
                     if (callback != null) {
@@ -399,24 +402,39 @@ public class BluetoothSerial extends CordovaPlugin {
         });
     }
 
-    private void stopNfcReaderMode() {
+    private void stopNfcForegroundDispatch() {
         final Activity activity = cordova.getActivity();
-        if (activity == null || !nfcReaderModeEnabled || nfcAdapter == null) {
+        if (activity == null || !nfcForegroundDispatchEnabled || nfcAdapter == null) {
             return;
         }
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (nfcReaderModeEnabled && nfcAdapter != null) {
+                if (nfcForegroundDispatchEnabled && nfcAdapter != null) {
                     try {
-                        nfcAdapter.disableReaderMode(activity);
+                        nfcAdapter.disableForegroundDispatch(activity);
                     } catch (RuntimeException e) {
-                        Log.w(TAG, "Unable to stop NFC reader mode", e);
+                        Log.w(TAG, "Unable to stop NFC foreground dispatch", e);
                     }
-                    nfcReaderModeEnabled = false;
+                    nfcForegroundDispatchEnabled = false;
+                    nfcDispatchPendingIntent = null;
                 }
             }
         });
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String action = intent.getAction();
+        if (NfcAdapter.ACTION_NDEF_DISCOVERED.equals(action)
+                || NfcAdapter.ACTION_TAG_DISCOVERED.equals(action)
+                || NfcAdapter.ACTION_TECH_DISCOVERED.equals(action)) {
+            Tag tag = intent.getParcelableExtra(NfcAdapter.EXTRA_TAG);
+            if (tag != null) {
+                handleNfcTag(tag);
+            }
+        }
     }
 
     private void handleNfcTag(Tag tag) {
@@ -432,7 +450,6 @@ public class BluetoothSerial extends CordovaPlugin {
             nfcCallbackContext = null;
         }
 
-        stopNfcReaderMode();
         String macAddress = null;
         try {
             Ndef ndef = Ndef.get(tag);
@@ -458,7 +475,7 @@ public class BluetoothSerial extends CordovaPlugin {
         JSONObject status = new JSONObject();
         status.put("supported", nfcAdapter != null);
         status.put("enabled", nfcAdapter != null && nfcAdapter.isEnabled());
-        status.put("readerModeActive", nfcReaderModeEnabled);
+        status.put("foregroundDispatchActive", nfcForegroundDispatchEnabled);
         status.put("tapToConnectPending", nfcCallbackContext != null);
         status.put("lastTagDetectedAt", lastNfcTagDetectedAt);
         return status;
@@ -659,7 +676,7 @@ public class BluetoothSerial extends CordovaPlugin {
     @Override
     public void onDestroy() {
         nfcCallbackContext = null;
-        stopNfcReaderMode();
+        stopNfcForegroundDispatch();
         unregisterBondReceiver();
         super.onDestroy();
         if (bluetoothSerialService != null) {

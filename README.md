@@ -99,7 +99,7 @@ Use `getNfcStatus` to inspect NFC state on Android:
 
     bluetoothSerial.getNfcStatus(success, failure);
 
-It returns `supported`, `enabled`, `readerModeActive`, `tapToConnectPending`, and `lastTagDetectedAt` (a Unix timestamp in milliseconds, or `0` if no tag has been detected since the app started). `readerModeActive` is the plugin's state flag; Android does not expose a public reader-mode status query.
+It returns `supported`, `enabled`, `foregroundDispatchActive`, `tapToConnectPending`, and `lastTagDetectedAt` (a Unix timestamp in milliseconds, or `0` if no tag has been detected since the app started). `foregroundDispatchActive` confirms the plugin registered foreground NFC dispatch while the Cordova activity is active.
 
 ## connectInsecure
 
