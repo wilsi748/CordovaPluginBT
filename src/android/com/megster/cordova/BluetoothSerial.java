@@ -1,8 +1,11 @@
 package com.megster.cordova;
 
 import android.Manifest;
-import android.os.Build;
 import android.content.pm.PackageManager;
+import android.os.Build;
+import androidx.core.content.ContextCompat;
+import java.util.ArrayList;
+import java.util.List;
 
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
@@ -84,36 +87,31 @@ public class BluetoothSerial extends CordovaPlugin {
     StringBuffer buffer = new StringBuffer();
     private String delimiter;
     private static final int REQUEST_ENABLE_BLUETOOTH = 1;
+    private static final int REQUEST_BLUETOOTH_PERMISSIONS = 2;
+    private static final int REQUEST_STARTUP_BLUETOOTH_PERMISSIONS = 3;
 
-    // Android 23 requires user to explicitly grant permission for location to discover unpaired
-    private static final String ACCESS_COARSE_LOCATION = Manifest.permission.ACCESS_COARSE_LOCATION;
-    private static final int CHECK_PERMISSIONS_REQ_CODE = 2;
-    private static final int STARTUP_PERMISSIONS_REQ_CODE = 100;
-    private CallbackContext permissionCallback;
+    private CallbackContext pendingCallbackContext;
+    private String pendingAction;
+    private CordovaArgs pendingArgs;
 
     @Override
     protected void pluginInitialize() {
         super.pluginInitialize();
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // Android 12+ (API 31+)
-            String[] permissions = {
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT
-            };
-            if (!cordova.hasPermission(Manifest.permission.BLUETOOTH_SCAN) ||
-                !cordova.hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
-                cordova.requestPermissions(this, STARTUP_PERMISSIONS_REQ_CODE, permissions);
-            }
-        } else {
-            // Android 11 and below
-            if (!cordova.hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                cordova.requestPermissions(this, STARTUP_PERMISSIONS_REQ_CODE, new String[]{
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                });
+        String[] permissions = getRequiredPermissions(DISCOVER_UNPAIRED);
+        boolean allGranted = true;
+        for (String permission : permissions) {
+            if (!cordova.hasPermission(permission)) {
+                allGranted = false;
+                break;
             }
         }
+        if (!allGranted) {
+            cordova.requestPermissions(this, REQUEST_STARTUP_BLUETOOTH_PERMISSIONS, permissions);
+        }
     }
+
+
 
     @Override
     public boolean execute(String action, CordovaArgs args, CallbackContext callbackContext) throws JSONException {
@@ -129,6 +127,16 @@ public class BluetoothSerial extends CordovaPlugin {
         }
 
         boolean validAction = true;
+
+        if (requiresBluetoothPermission(action)) {
+            if (!hasBluetoothPermissions(action)) {
+                pendingAction = action;
+                pendingArgs = args;
+                pendingCallbackContext = callbackContext;
+                requestBluetoothPermissions(action);
+                return true;
+            }
+        }
 
         if (action.equals(LIST)) {
 
@@ -238,13 +246,7 @@ public class BluetoothSerial extends CordovaPlugin {
             cordova.startActivityForResult(this, intent, REQUEST_ENABLE_BLUETOOTH);
 
         } else if (action.equals(DISCOVER_UNPAIRED)) {
-
-            if (cordova.hasPermission(ACCESS_COARSE_LOCATION)) {
-                discoverUnpairedDevices(callbackContext);
-            } else {
-                permissionCallback = callbackContext;
-                cordova.requestPermission(this, CHECK_PERMISSIONS_REQ_CODE, ACCESS_COARSE_LOCATION);
-            }
+            discoverUnpairedDevices(callbackContext);
 
         } else if (action.equals(SET_DEVICE_DISCOVERED_LISTENER)) {
 
@@ -261,11 +263,7 @@ public class BluetoothSerial extends CordovaPlugin {
             callbackContext.success();
 
         } else if (action.equals(SET_DISCOVERABLE)) {
-
-            int discoverableDuration = args.getInt(0);
-            Intent discoverIntent = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
-            discoverIntent.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, discoverableDuration);
-            cordova.getActivity().startActivity(discoverIntent);
+            callbackContext.error("Making this device discoverable is not supported.");
 
         } else {
             validAction = false;
@@ -294,6 +292,78 @@ public class BluetoothSerial extends CordovaPlugin {
 
             enableBluetoothCallback = null;
         }
+    }
+
+    private boolean requiresBluetoothPermission(String action) {
+        return action.equals(LIST)
+            || action.equals(CONNECT)
+            || action.equals(CONNECT_INSECURE)
+            || action.equals(DISCOVER_UNPAIRED)
+            || action.equals(ENABLE)
+            || action.equals(SET_NAME);
+    }
+
+    private String[] getRequiredPermissions(String action) {
+        List<String> permissions = new ArrayList<>();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { // Android 12+ (API 31-35+)
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT);
+            if (action.equals(DISCOVER_UNPAIRED)) {
+                permissions.add(Manifest.permission.BLUETOOTH_SCAN);
+            }
+        } else {
+            if (action.equals(DISCOVER_UNPAIRED)) {
+                permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            }
+        }
+        return permissions.toArray(new String[0]);
+    }
+
+    private boolean hasBluetoothPermissions(String action) {
+        for (String permission : getRequiredPermissions(action)) {
+            if (!cordova.hasPermission(permission)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void requestBluetoothPermissions(String action) {
+        cordova.requestPermissions(this, REQUEST_BLUETOOTH_PERMISSIONS, getRequiredPermissions(action));
+    }
+
+    @Override
+    public void onRequestPermissionResult(int requestCode, String[] permissions, int[] grantResults) throws JSONException {
+        if (requestCode == REQUEST_STARTUP_BLUETOOTH_PERMISSIONS) {
+            // Startup request has no pending JavaScript action to resume.
+            return;
+        }
+
+        if (requestCode == REQUEST_BLUETOOTH_PERMISSIONS) {
+            for (int result : grantResults) {
+                if (result == PackageManager.PERMISSION_DENIED) {
+                    if (pendingCallbackContext != null) {
+                        pendingCallbackContext.error("Bluetooth permission denied by user.");
+                        clearPendingAction();
+                    }
+                    return;
+                }
+            }
+            // Behörighet godkänd -> kör det ursprungliga anropet igen
+            if (pendingAction != null && pendingCallbackContext != null) {
+                String action = pendingAction;
+                CordovaArgs args = pendingArgs;
+                CallbackContext callback = pendingCallbackContext;
+                clearPendingAction();
+                execute(action, args, callback);
+            }
+        }
+    }
+
+    private void clearPendingAction() {
+        pendingAction = null;
+        pendingArgs = null;
+        pendingCallbackContext = null;
     }
 
     @Override
@@ -346,8 +416,20 @@ public class BluetoothSerial extends CordovaPlugin {
         };
 
         Activity activity = cordova.getActivity();
-        activity.registerReceiver(discoverReceiver, new IntentFilter(BluetoothDevice.ACTION_FOUND));
-        activity.registerReceiver(discoverReceiver, new IntentFilter(BluetoothAdapter.ACTION_DISCOVERY_FINISHED));
+        // activity.registerReceiver(discoverReceiver, new IntentFilter(BluetoothDevice.ACTION_FOUND));
+        // activity.registerReceiver(discoverReceiver, new IntentFilter(BluetoothAdapter.ACTION_DISCOVERY_FINISHED));
+        ContextCompat.registerReceiver(
+            activity,
+            discoverReceiver,
+            new IntentFilter(BluetoothDevice.ACTION_FOUND),
+            ContextCompat.RECEIVER_EXPORTED
+        );
+        ContextCompat.registerReceiver(
+            activity,
+            discoverReceiver,
+            new IntentFilter(BluetoothAdapter.ACTION_DISCOVERY_FINISHED),
+            ContextCompat.RECEIVER_EXPORTED
+        );
         bluetoothAdapter.startDiscovery();
     }
 
@@ -489,28 +571,5 @@ public class BluetoothSerial extends CordovaPlugin {
             buffer.delete(0, index + c.length());
         }
         return data;
-    }
-
-    @Override
-    public void onRequestPermissionResult(int requestCode, String[] permissions,
-                                          int[] grantResults) throws JSONException {
-
-        for(int result:grantResults) {
-            if(result == PackageManager.PERMISSION_DENIED) {
-                LOG.d(TAG, "User *rejected* location permission");
-                this.permissionCallback.sendPluginResult(new PluginResult(
-                        PluginResult.Status.ERROR,
-                        "Location permission is required to discover unpaired devices.")
-                    );
-                return;
-            }
-        }
-
-        switch(requestCode) {
-            case CHECK_PERMISSIONS_REQ_CODE:
-                LOG.d(TAG, "User granted location permission");
-                discoverUnpairedDevices(permissionCallback);
-                break;
-        }
     }
 }
