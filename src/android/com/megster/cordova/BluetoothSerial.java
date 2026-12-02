@@ -334,7 +334,12 @@ public class BluetoothSerial extends CordovaPlugin {
     @Override
     public void onResume(boolean multitasking) {
         super.onResume(multitasking);
-        if (nfcCallbackContext != null) {
+        if (nfcAdapter == null) {
+            nfcAdapter = NfcAdapter.getDefaultAdapter(cordova.getActivity());
+        }
+        if (nfcAdapter != null && nfcAdapter.isEnabled()) {
+            // Claim NFC tags while the app is foregrounded so Android does not
+            // launch another app for URI records when no tap-to-connect is pending.
             startNfcReaderMode();
         }
     }
@@ -365,7 +370,7 @@ public class BluetoothSerial extends CordovaPlugin {
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                if (nfcCallbackContext == null || nfcAdapter == null || !nfcAdapter.isEnabled()) {
+                if (nfcReaderModeEnabled || nfcAdapter == null || !nfcAdapter.isEnabled()) {
                     return;
                 }
                 try {
