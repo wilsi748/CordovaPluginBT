@@ -3,9 +3,18 @@ package com.megster.cordova;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.nfc.NdefMessage;
+import android.nfc.NdefRecord;
+import android.nfc.NfcAdapter;
+import android.nfc.Tag;
+import android.nfc.tech.Ndef;
+import java.nio.charset.StandardCharsets;
 import androidx.core.content.ContextCompat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
@@ -57,6 +66,7 @@ public class BluetoothSerial extends CordovaPlugin {
     private static final String CLEAR_DEVICE_DISCOVERED_LISTENER = "clearDeviceDiscoveredListener";
     private static final String SET_NAME = "setName";
     private static final String SET_DISCOVERABLE = "setDiscoverable";
+    private static final String TAP_TO_CONNECT = "tapToConnect";
 
     // callbacks
     private CallbackContext connectCallback;
@@ -67,6 +77,23 @@ public class BluetoothSerial extends CordovaPlugin {
 
     private BluetoothAdapter bluetoothAdapter;
     private BluetoothSerialService bluetoothSerialService;
+    private NfcAdapter nfcAdapter;
+    private volatile CallbackContext nfcCallbackContext;
+    private boolean nfcReaderModeEnabled;
+    private BroadcastReceiver bondReceiver;
+
+    private static final Pattern ZEBRA_MAC_PATTERN =
+        Pattern.compile("(?i)mB=([0-9a-f]{12})(?![0-9a-f])");
+    private static final Pattern MAC_PATTERN = Pattern.compile(
+        "(?i)(?<![0-9a-f])([0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{12})(?![0-9a-f])"
+    );
+
+    private final NfcAdapter.ReaderCallback nfcReaderCallback = new NfcAdapter.ReaderCallback() {
+        @Override
+        public void onTagDiscovered(Tag tag) {
+            handleNfcTag(tag);
+        }
+    };
 
     // Debugging
     private static final String TAG = "BluetoothSerial";
@@ -152,6 +179,10 @@ public class BluetoothSerial extends CordovaPlugin {
             // see Android docs about Insecure RFCOMM http://goo.gl/1mFjZY
             boolean secure = false;
             connect(args, secure, callbackContext);
+
+        } else if (action.equals(TAP_TO_CONNECT)) {
+
+            tapToConnect(callbackContext);
 
         } else if (action.equals(DISCONNECT)) {
 
@@ -294,11 +325,239 @@ public class BluetoothSerial extends CordovaPlugin {
         }
     }
 
+    @Override
+    public void onPause(boolean multitasking) {
+        stopNfcReaderMode();
+        super.onPause(multitasking);
+    }
+
+    @Override
+    public void onResume(boolean multitasking) {
+        super.onResume(multitasking);
+        if (nfcCallbackContext != null) {
+            startNfcReaderMode();
+        }
+    }
+
+    private void tapToConnect(final CallbackContext callbackContext) {
+        final Activity activity = cordova.getActivity();
+        nfcAdapter = NfcAdapter.getDefaultAdapter(activity);
+
+        if (nfcAdapter == null) {
+            callbackContext.error("This device does not support NFC.");
+            return;
+        }
+        if (!nfcAdapter.isEnabled()) {
+            callbackContext.error("NFC is turned off on this device.");
+            return;
+        }
+        if (nfcCallbackContext != null) {
+            callbackContext.error("An NFC tap-to-connect scan is already active.");
+            return;
+        }
+
+        nfcCallbackContext = callbackContext;
+        startNfcReaderMode();
+    }
+
+    private void startNfcReaderMode() {
+        final Activity activity = cordova.getActivity();
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (nfcCallbackContext == null || nfcAdapter == null || !nfcAdapter.isEnabled()) {
+                    return;
+                }
+                try {
+                    int flags = NfcAdapter.FLAG_READER_NFC_A
+                        | NfcAdapter.FLAG_READER_NFC_B
+                        | NfcAdapter.FLAG_READER_NFC_F
+                        | NfcAdapter.FLAG_READER_NFC_V;
+                    nfcAdapter.enableReaderMode(activity, nfcReaderCallback, flags, null);
+                    nfcReaderModeEnabled = true;
+                } catch (RuntimeException e) {
+                    Log.e(TAG, "Unable to start NFC reader mode", e);
+                    CallbackContext callback = nfcCallbackContext;
+                    nfcCallbackContext = null;
+                    if (callback != null) {
+                        callback.error("Unable to start NFC scanning: " + e.getMessage());
+                    }
+                }
+            }
+        });
+    }
+
+    private void stopNfcReaderMode() {
+        final Activity activity = cordova.getActivity();
+        if (activity == null || !nfcReaderModeEnabled || nfcAdapter == null) {
+            return;
+        }
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (nfcReaderModeEnabled && nfcAdapter != null) {
+                    try {
+                        nfcAdapter.disableReaderMode(activity);
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "Unable to stop NFC reader mode", e);
+                    }
+                    nfcReaderModeEnabled = false;
+                }
+            }
+        });
+    }
+
+    private void handleNfcTag(Tag tag) {
+        final CallbackContext callback = nfcCallbackContext;
+        if (callback == null) {
+            return;
+        }
+
+        String macAddress = null;
+        try {
+            Ndef ndef = Ndef.get(tag);
+            if (ndef != null) {
+                macAddress = extractMacFromNdef(ndef.getCachedNdefMessage());
+            }
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Error reading NFC tag", e);
+        }
+
+        nfcCallbackContext = null;
+        stopNfcReaderMode();
+        if (macAddress == null) {
+            callback.error("The NFC tag does not contain a supported Bluetooth address.");
+            return;
+        }
+
+        pairAndConnect(macAddress, true, callback);
+    }
+
+    private String extractMacFromNdef(NdefMessage message) {
+        if (message == null) {
+            return null;
+        }
+
+        for (NdefRecord record : message.getRecords()) {
+            android.net.Uri recordUri = record.toUri();
+            String content = recordUri == null
+                ? new String(record.getPayload(), StandardCharsets.UTF_8)
+                : recordUri.toString();
+
+            Matcher matcher = ZEBRA_MAC_PATTERN.matcher(content);
+            if (!matcher.find()) {
+                matcher = MAC_PATTERN.matcher(content);
+                if (!matcher.find()) {
+                    continue;
+                }
+            }
+
+            String rawAddress = matcher.group(1).replaceAll("[^0-9A-Fa-f]", "")
+                .toUpperCase(Locale.ROOT);
+            if (rawAddress.length() != 12) {
+                continue;
+            }
+            StringBuilder address = new StringBuilder(17);
+            for (int i = 0; i < rawAddress.length(); i += 2) {
+                if (i > 0) {
+                    address.append(':');
+                }
+                address.append(rawAddress, i, i + 2);
+            }
+            return address.toString();
+        }
+        return null;
+    }
+
+    private void pairAndConnect(final String macAddress, final boolean secure,
+                                final CallbackContext callbackContext) {
+        if (!hasBluetoothPermissions(CONNECT)) {
+            callbackContext.error("Bluetooth connect permission is not granted.");
+            return;
+        }
+
+        try {
+            if (bluetoothAdapter == null) {
+                bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
+            }
+            if (bluetoothAdapter == null) {
+                callbackContext.error("This device does not support Bluetooth.");
+                return;
+            }
+            if (bluetoothAdapter.isDiscovering()) {
+                bluetoothAdapter.cancelDiscovery();
+            }
+
+            final BluetoothDevice device = bluetoothAdapter.getRemoteDevice(macAddress);
+            int bondState = device.getBondState();
+            if (bondState == BluetoothDevice.BOND_BONDED) {
+                connectToDevice(device, secure, callbackContext);
+                return;
+            }
+
+            registerBondReceiver(device, secure, callbackContext);
+            if (bondState != BluetoothDevice.BOND_BONDING && !device.createBond()) {
+                unregisterBondReceiver();
+                callbackContext.error("Android could not start Bluetooth pairing.");
+            }
+        } catch (IllegalArgumentException e) {
+            callbackContext.error("The NFC tag contains an invalid Bluetooth address.");
+        } catch (SecurityException e) {
+            callbackContext.error("Bluetooth connect permission is not granted.");
+        }
+    }
+
+    private void registerBondReceiver(final BluetoothDevice device, final boolean secure,
+                                     final CallbackContext callbackContext) {
+        unregisterBondReceiver();
+        bondReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(intent.getAction())) {
+                    return;
+                }
+                BluetoothDevice changedDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (changedDevice == null || !device.getAddress().equals(changedDevice.getAddress())) {
+                    return;
+                }
+
+                int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
+                int previousState = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE,
+                    BluetoothDevice.ERROR);
+                if (state == BluetoothDevice.BOND_BONDED) {
+                    unregisterBondReceiver();
+                    connectToDevice(device, secure, callbackContext);
+                } else if (state == BluetoothDevice.BOND_NONE
+                        && previousState == BluetoothDevice.BOND_BONDING) {
+                    unregisterBondReceiver();
+                    callbackContext.error("Bluetooth pairing was canceled or failed.");
+                }
+            }
+        };
+
+        ContextCompat.registerReceiver(cordova.getActivity(), bondReceiver,
+            new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED);
+    }
+
+    private void unregisterBondReceiver() {
+        if (bondReceiver == null) {
+            return;
+        }
+        try {
+            cordova.getActivity().unregisterReceiver(bondReceiver);
+        } catch (IllegalArgumentException ignored) {
+            // The receiver may already have been unregistered by the activity.
+        }
+        bondReceiver = null;
+    }
+
     private boolean requiresBluetoothPermission(String action) {
         return action.equals(LIST)
             || action.equals(CONNECT)
             || action.equals(CONNECT_INSECURE)
             || action.equals(DISCOVER_UNPAIRED)
+            || action.equals(TAP_TO_CONNECT)
             || action.equals(ENABLE)
             || action.equals(SET_NAME);
     }
@@ -368,6 +627,9 @@ public class BluetoothSerial extends CordovaPlugin {
 
     @Override
     public void onDestroy() {
+        nfcCallbackContext = null;
+        stopNfcReaderMode();
+        unregisterBondReceiver();
         super.onDestroy();
         if (bluetoothSerialService != null) {
             bluetoothSerialService.stop();
@@ -447,7 +709,10 @@ public class BluetoothSerial extends CordovaPlugin {
     private void connect(CordovaArgs args, boolean secure, CallbackContext callbackContext) throws JSONException {
         String macAddress = args.getString(0);
         BluetoothDevice device = bluetoothAdapter.getRemoteDevice(macAddress);
+        connectToDevice(device, secure, callbackContext);
+    }
 
+    private void connectToDevice(BluetoothDevice device, boolean secure, CallbackContext callbackContext) {
         if (device != null) {
             connectCallback = callbackContext;
             bluetoothSerialService.connect(device, secure);

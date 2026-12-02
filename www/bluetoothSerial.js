@@ -10,6 +10,11 @@ module.exports = {
         cordova.exec(success, failure, "BluetoothSerial", "connectInsecure", [macAddress]);
     },
 
+    // Android only - read a Zebra NFC tag, pair if needed, then connect securely.
+    tapToConnect: function (success, failure) {
+        cordova.exec(success, failure, "BluetoothSerial", "tapToConnect", []);
+    },
+
     disconnect: function (success, failure) {
         cordova.exec(success, failure, "BluetoothSerial", "disconnect", []);
     },

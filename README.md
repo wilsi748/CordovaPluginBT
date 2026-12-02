@@ -37,6 +37,7 @@ There are some [sample projects](https://github.com/don/BluetoothSerial/tree/mas
 ## Methods
 
 - [bluetoothSerial.connect](#connect)
+- [bluetoothSerial.tapToConnect](#taptoconnect)
 - [bluetoothSerial.connectInsecure](#connectInsecure)
 - [bluetoothSerial.disconnect](#disconnect)
 - [bluetoothSerial.write](#write)
@@ -85,6 +86,14 @@ For Windows Phone, `connect` takes a MAC address of the remote device. The MAC a
 - __macAddress_or_uuid__: Identifier of the remote device.
 - __connectSuccess__: Success callback function that is invoked when the connection is successful.
 - __connectFailure__: Error callback function, invoked when error occurs or the connection disconnects.
+
+## tapToConnect
+
+Read a supported NFC tag, pair with its Bluetooth device if needed, and connect using a secure Bluetooth serial connection. Android only.
+
+    bluetoothSerial.tapToConnect(connectSuccess, connectFailure);
+
+The callback behaves like `connect`: success is called when the Bluetooth connection is established; failure is called if NFC reading, pairing, or connecting fails. The app must be in the foreground. This supports NDEF records containing a Bluetooth MAC address, including Zebra-style `mB=001122AABBCC` values. It does not implement Bluetooth NFC out-of-band pairing.
 
 ## connectInsecure
 
