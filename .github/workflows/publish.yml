@@ -34,7 +34,7 @@ jobs:
       - name: Installera, bygg och publicera
         if: steps.check_version.outputs.is_new == 'true'
         run: |
-          npm ci
+          npm install
           npm run build --if-present
           npm publish --access public
         env:
