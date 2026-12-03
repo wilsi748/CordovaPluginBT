@@ -25,6 +25,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Message;
 import android.provider.Settings;
 import android.util.Log;
@@ -81,6 +82,10 @@ public class BluetoothSerial extends CordovaPlugin {
     private BluetoothSerialService bluetoothSerialService;
     private NfcAdapter nfcAdapter;
     private volatile CallbackContext nfcCallbackContext;
+    private volatile CallbackContext pendingBondCallback;
+    private BroadcastReceiver bondStateReceiver;
+    private Handler bondHandler;
+    private Runnable bondTimeoutRunnable;
     private volatile boolean nfcForegroundDispatchEnabled;
     private volatile long lastNfcTagDetectedAt;
     private volatile String lastNfcBluetoothAddress;
@@ -356,7 +361,7 @@ public class BluetoothSerial extends CordovaPlugin {
             callbackContext.error("NFC is turned off on this device.");
             return;
         }
-        if (nfcCallbackContext != null) {
+        if (nfcCallbackContext != null || pendingBondCallback != null) {
             callbackContext.error("An NFC tap-to-connect scan is already active.");
             return;
         }
@@ -477,7 +482,7 @@ public class BluetoothSerial extends CordovaPlugin {
         status.put("supported", nfcAdapter != null);
         status.put("enabled", nfcAdapter != null && nfcAdapter.isEnabled());
         status.put("foregroundDispatchActive", nfcForegroundDispatchEnabled);
-        status.put("tapToConnectPending", nfcCallbackContext != null);
+        status.put("tapToConnectPending", nfcCallbackContext != null || pendingBondCallback != null);
         status.put("lastTagDetectedAt", lastNfcTagDetectedAt);
         status.put("lastTagBluetoothAddress", lastNfcBluetoothAddress);
         return status;
@@ -539,13 +544,107 @@ public class BluetoothSerial extends CordovaPlugin {
             }
 
             BluetoothDevice device = bluetoothAdapter.getRemoteDevice(macAddress);
-            // Use the same secure RFCOMM connection path as bluetoothSerial.connect().
-            // Android can present its normal pairing UI when the device is unbonded.
-            connectToDevice(device, secure, callbackContext);
+            if (device.getBondState() == BluetoothDevice.BOND_BONDED) {
+                connectToDevice(device, secure, callbackContext);
+            } else {
+                beginBonding(device, secure, callbackContext);
+            }
         } catch (IllegalArgumentException e) {
             callbackContext.error("The NFC tag contains an invalid Bluetooth address.");
         } catch (SecurityException e) {
             callbackContext.error("Bluetooth connect permission is not granted.");
+        }
+    }
+
+    private void beginBonding(final BluetoothDevice device, final boolean secure,
+                              final CallbackContext callbackContext) {
+        final Activity activity = cordova.getActivity();
+        synchronized (this) {
+            if (pendingBondCallback != null) {
+                callbackContext.error("Bluetooth pairing is already in progress.");
+                return;
+            }
+            pendingBondCallback = callbackContext;
+        }
+
+        bondStateReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(intent.getAction())) {
+                    return;
+                }
+                BluetoothDevice changedDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                if (changedDevice == null || !device.getAddress().equals(changedDevice.getAddress())) {
+                    return;
+                }
+
+                int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
+                int previousState = intent.getIntExtra(
+                    BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR);
+                if (state == BluetoothDevice.BOND_BONDED) {
+                    finishBonding();
+                    connectToDevice(device, secure, callbackContext);
+                } else if (state == BluetoothDevice.BOND_NONE
+                        && previousState == BluetoothDevice.BOND_BONDING) {
+                    finishBonding();
+                    callbackContext.error("Bluetooth pairing was canceled or failed.");
+                }
+            }
+        };
+
+        ContextCompat.registerReceiver(
+            activity,
+            bondStateReceiver,
+            new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED
+        );
+
+        if (bondHandler == null) {
+            bondHandler = new Handler(Looper.getMainLooper());
+        }
+        bondTimeoutRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (pendingBondCallback == callbackContext) {
+                    finishBonding();
+                    callbackContext.error("Bluetooth pairing timed out.");
+                }
+            }
+        };
+        bondHandler.postDelayed(bondTimeoutRunnable, 60000);
+
+        try {
+            if (!device.createBond()) {
+                finishBonding();
+                callbackContext.error("Android could not start Bluetooth pairing.");
+            } else if (device.getBondState() == BluetoothDevice.BOND_BONDED) {
+                // Handle a device that completed bonding before the broadcast arrived.
+                finishBonding();
+                connectToDevice(device, secure, callbackContext);
+            }
+        } catch (SecurityException e) {
+            finishBonding();
+            callbackContext.error("Bluetooth connect permission is not granted.");
+        }
+    }
+
+    private void finishBonding() {
+        BroadcastReceiver receiver;
+        synchronized (this) {
+            receiver = bondStateReceiver;
+            bondStateReceiver = null;
+            pendingBondCallback = null;
+        }
+        if (bondHandler != null && bondTimeoutRunnable != null) {
+            bondHandler.removeCallbacks(bondTimeoutRunnable);
+            bondTimeoutRunnable = null;
+        }
+        if (receiver != null) {
+            try {
+                cordova.getActivity().unregisterReceiver(receiver);
+            } catch (IllegalArgumentException e) {
+                Log.w(TAG, "Bluetooth bond receiver was already unregistered", e);
+            }
         }
     }
 
@@ -625,6 +724,7 @@ public class BluetoothSerial extends CordovaPlugin {
     @Override
     public void onDestroy() {
         nfcCallbackContext = null;
+        finishBonding();
         stopNfcForegroundDispatch();
         super.onDestroy();
         if (bluetoothSerialService != null) {

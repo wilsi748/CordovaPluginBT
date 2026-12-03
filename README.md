@@ -93,7 +93,7 @@ Read a supported NFC tag, pair with its Bluetooth device if needed, and connect 
 
     bluetoothSerial.tapToConnect(connectSuccess, connectFailure);
 
-The callback behaves like `connect`: success is called when the Bluetooth connection is established; failure is called if NFC reading, pairing, or connecting fails. The app must be in the foreground. This supports NDEF records containing a Bluetooth MAC address, including Zebra-style `mB=001122AABBCC` values. It does not implement Bluetooth NFC out-of-band pairing.
+The callback behaves like `connect`: success is called when the Bluetooth connection is established; failure is called if NFC reading, pairing, or connecting fails. The app must be in the foreground. This supports NDEF records containing a Bluetooth MAC address, including Zebra-style `mB=001122AABBCC` values. If the device is not already bonded, the plugin requests Android Bluetooth pairing and starts the secure serial connection after bonding succeeds. This reads the tag's Bluetooth address and uses Android bonding; it does not implement Bluetooth NFC out-of-band pairing.
 
 Use `getNfcStatus` to inspect NFC state on Android:
 
