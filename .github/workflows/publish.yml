@@ -8,12 +8,14 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          registry-url: 'https://npmjs.org'
+          node-version: '22'
 
       - name: Kontrollera om versionen är ny
         id: check_version
@@ -22,20 +24,16 @@ jobs:
           PACKAGE_NAME=$(node -p "require('./package.json').name")
           NPM_VERSION=$(npm view $PACKAGE_NAME version 2>/dev/null || echo "none")
           
-          echo "Lokal version: $LOCAL_VERSION"
-          echo "npm version: $NPM_VERSION"
-          
           if [ "$LOCAL_VERSION" != "$NPM_VERSION" ]; then
             echo "is_new=true" >> $GITHUB_OUTPUT
           else
             echo "is_new=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Installera, bygg och publicera
+      - name: Uppdatera npm och publicera
         if: steps.check_version.outputs.is_new == 'true'
         run: |
+          npm install -g npm@latest
           npm install
           npm run build --if-present
           npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
