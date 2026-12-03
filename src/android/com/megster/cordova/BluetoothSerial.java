@@ -83,6 +83,7 @@ public class BluetoothSerial extends CordovaPlugin {
     private volatile CallbackContext nfcCallbackContext;
     private volatile boolean nfcForegroundDispatchEnabled;
     private volatile long lastNfcTagDetectedAt;
+    private volatile String lastNfcBluetoothAddress;
     private PendingIntent nfcDispatchPendingIntent;
 
     private static final Pattern ZEBRA_MAC_PATTERN =
@@ -464,6 +465,7 @@ public class BluetoothSerial extends CordovaPlugin {
             return;
         }
 
+        lastNfcBluetoothAddress = macAddress;
         pairAndConnect(macAddress, true, callback);
     }
 
@@ -477,6 +479,7 @@ public class BluetoothSerial extends CordovaPlugin {
         status.put("foregroundDispatchActive", nfcForegroundDispatchEnabled);
         status.put("tapToConnectPending", nfcCallbackContext != null);
         status.put("lastTagDetectedAt", lastNfcTagDetectedAt);
+        status.put("lastTagBluetoothAddress", lastNfcBluetoothAddress);
         return status;
     }
 

@@ -99,7 +99,7 @@ Use `getNfcStatus` to inspect NFC state on Android:
 
     bluetoothSerial.getNfcStatus(success, failure);
 
-It returns `supported`, `enabled`, `foregroundDispatchActive`, `tapToConnectPending`, and `lastTagDetectedAt` (a Unix timestamp in milliseconds, or `0` if no tag has been detected since the app started). `foregroundDispatchActive` confirms the plugin registered foreground NFC dispatch while the Cordova activity is active.
+It returns `supported`, `enabled`, `foregroundDispatchActive`, `tapToConnectPending`, `lastTagDetectedAt` (a Unix timestamp in milliseconds, or `0` if no tag has been detected since the app started), and `lastTagBluetoothAddress` (the Bluetooth address read from the most recent supported NFC tag, or `null`). `foregroundDispatchActive` confirms the plugin registered foreground NFC dispatch while the Cordova activity is active. The last tag fields help distinguish NFC read/address issues from Bluetooth connection failures.
 
 ## connectInsecure
 
