@@ -83,7 +83,6 @@ public class BluetoothSerial extends CordovaPlugin {
     private volatile CallbackContext nfcCallbackContext;
     private volatile boolean nfcForegroundDispatchEnabled;
     private volatile long lastNfcTagDetectedAt;
-    private BroadcastReceiver bondReceiver;
     private PendingIntent nfcDispatchPendingIntent;
 
     private static final Pattern ZEBRA_MAC_PATTERN =
@@ -536,68 +535,15 @@ public class BluetoothSerial extends CordovaPlugin {
                 bluetoothAdapter.cancelDiscovery();
             }
 
-            final BluetoothDevice device = bluetoothAdapter.getRemoteDevice(macAddress);
-            int bondState = device.getBondState();
-            if (bondState == BluetoothDevice.BOND_BONDED) {
-                connectToDevice(device, secure, callbackContext);
-                return;
-            }
-
-            registerBondReceiver(device, secure, callbackContext);
-            if (bondState != BluetoothDevice.BOND_BONDING && !device.createBond()) {
-                unregisterBondReceiver();
-                callbackContext.error("Android could not start Bluetooth pairing.");
-            }
+            BluetoothDevice device = bluetoothAdapter.getRemoteDevice(macAddress);
+            // Use the same secure RFCOMM connection path as bluetoothSerial.connect().
+            // Android can present its normal pairing UI when the device is unbonded.
+            connectToDevice(device, secure, callbackContext);
         } catch (IllegalArgumentException e) {
             callbackContext.error("The NFC tag contains an invalid Bluetooth address.");
         } catch (SecurityException e) {
             callbackContext.error("Bluetooth connect permission is not granted.");
         }
-    }
-
-    private void registerBondReceiver(final BluetoothDevice device, final boolean secure,
-                                     final CallbackContext callbackContext) {
-        unregisterBondReceiver();
-        bondReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                if (!BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(intent.getAction())) {
-                    return;
-                }
-                BluetoothDevice changedDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-                if (changedDevice == null || !device.getAddress().equals(changedDevice.getAddress())) {
-                    return;
-                }
-
-                int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
-                int previousState = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE,
-                    BluetoothDevice.ERROR);
-                if (state == BluetoothDevice.BOND_BONDED) {
-                    unregisterBondReceiver();
-                    connectToDevice(device, secure, callbackContext);
-                } else if (state == BluetoothDevice.BOND_NONE
-                        && previousState == BluetoothDevice.BOND_BONDING) {
-                    unregisterBondReceiver();
-                    callbackContext.error("Bluetooth pairing was canceled or failed.");
-                }
-            }
-        };
-
-        ContextCompat.registerReceiver(cordova.getActivity(), bondReceiver,
-            new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
-            ContextCompat.RECEIVER_EXPORTED);
-    }
-
-    private void unregisterBondReceiver() {
-        if (bondReceiver == null) {
-            return;
-        }
-        try {
-            cordova.getActivity().unregisterReceiver(bondReceiver);
-        } catch (IllegalArgumentException ignored) {
-            // The receiver may already have been unregistered by the activity.
-        }
-        bondReceiver = null;
     }
 
     private boolean requiresBluetoothPermission(String action) {
@@ -677,7 +623,6 @@ public class BluetoothSerial extends CordovaPlugin {
     public void onDestroy() {
         nfcCallbackContext = null;
         stopNfcForegroundDispatch();
-        unregisterBondReceiver();
         super.onDestroy();
         if (bluetoothSerialService != null) {
             bluetoothSerialService.stop();
