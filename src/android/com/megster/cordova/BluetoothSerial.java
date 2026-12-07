@@ -340,11 +340,7 @@ public class BluetoothSerial extends CordovaPlugin {
     @Override
     public void onResume(boolean multitasking) {
         super.onResume(multitasking);
-        if (nfcAdapter == null) {
-            nfcAdapter = NfcAdapter.getDefaultAdapter(cordova.getActivity());
-        }
-        if (nfcAdapter != null && nfcAdapter.isEnabled()) {
-            // Take priority over normal NFC intent dispatch while the app is foregrounded.
+        if (nfcCallbackContext != null && nfcAdapter != null && nfcAdapter.isEnabled()) {
             startNfcForegroundDispatch();
         }
     }
@@ -454,6 +450,8 @@ public class BluetoothSerial extends CordovaPlugin {
             // start more than one pairing/connection attempt.
             nfcCallbackContext = null;
         }
+
+        stopNfcForegroundDispatch();
 
         String macAddress = null;
         try {
@@ -566,18 +564,26 @@ public class BluetoothSerial extends CordovaPlugin {
             }
             pendingBondCallback = callbackContext;
         }
+        if (bondHandler == null) {
+            bondHandler = new Handler(Looper.getMainLooper());
+        }
 
         bondStateReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                if (!BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(intent.getAction())) {
+                String action = intent.getAction();
+                if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(action)) {
+                    Log.i(TAG, "Android pairing confirmation requested for " + device.getAddress());
                     return;
                 }
+                if (!BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action)) {
+                    return;
+                }
+
                 BluetoothDevice changedDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                 if (changedDevice == null || !device.getAddress().equals(changedDevice.getAddress())) {
                     return;
                 }
-
                 int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
                 int previousState = intent.getIntExtra(
                     BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR);
@@ -592,16 +598,17 @@ public class BluetoothSerial extends CordovaPlugin {
             }
         };
 
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        filter.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST);
+
         ContextCompat.registerReceiver(
             activity,
             bondStateReceiver,
-            new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+            filter,
             ContextCompat.RECEIVER_EXPORTED
         );
 
-        if (bondHandler == null) {
-            bondHandler = new Handler(Looper.getMainLooper());
-        }
         bondTimeoutRunnable = new Runnable() {
             @Override
             public void run() {
