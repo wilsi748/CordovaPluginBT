@@ -1,0 +1,39 @@
+name: Publish to npm
+
+on:
+  push:
+    branches:
+      - master
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Kontrollera om versionen är ny
+        id: check_version
+        run: |
+          LOCAL_VERSION=$(node -p "require('./package.json').version")
+          PACKAGE_NAME=$(node -p "require('./package.json').name")
+          NPM_VERSION=$(npm view $PACKAGE_NAME version 2>/dev/null || echo "none")
+          
+          if [ "$LOCAL_VERSION" != "$NPM_VERSION" ]; then
+            echo "is_new=true" >> $GITHUB_OUTPUT
+          else
+            echo "is_new=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Uppdatera npm och publicera
+        if: steps.check_version.outputs.is_new == 'true'
+        run: |
+          npm install -g npm@latest
+          npm install
+          npm run build --if-present
+          npm publish --access public
