@@ -17,6 +17,19 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Diagnose npm trusted publishing prerequisites
+        run: |
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Workflow ref: $GITHUB_WORKFLOW_REF"
+          node --version
+          npm --version
+          npm config get registry
+          if [ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ] && [ -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ]; then
+            echo "GitHub OIDC request environment is available"
+          else
+            echo "GitHub OIDC request environment is missing"
+          fi
+
       - name: Kontrollera om versionen är ny
         id: check_version
         run: |
@@ -34,6 +47,7 @@ jobs:
         if: steps.check_version.outputs.is_new == 'true'
         run: |
           npm install -g npm@latest
+          npm --version
           npm install
           npm run build --if-present
           npm publish --access public
