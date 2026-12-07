@@ -24,6 +24,19 @@ jobs:
           node --version
           npm --version
           npm config get registry
+          echo "npm user config: $(npm config get userconfig)"
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "NODE_AUTH_TOKEN is non-empty"
+          else
+            echo "NODE_AUTH_TOKEN is unset or empty"
+          fi
+          for config_file in "$(npm config get userconfig)" "$(npm config get globalconfig)" "$PWD/.npmrc"; do
+            if [ -f "$config_file" ]; then
+              if grep -Eq '(_authToken|_auth)=' "$config_file"; then
+                echo "$config_file contains an npm auth setting (value not shown)"
+              fi
+            fi
+          done
           if [ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ] && [ -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ]; then
             echo "GitHub OIDC request environment is available"
           else
@@ -50,4 +63,4 @@ jobs:
           npm --version
           npm install
           npm run build --if-present
-          npm publish --access public
+          npm publish --access public --loglevel verbose
