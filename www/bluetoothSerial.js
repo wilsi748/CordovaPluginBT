@@ -15,6 +15,11 @@ module.exports = {
         cordova.exec(success, failure, "BluetoothSerial", "tapToConnect", []);
     },
 
+    // Android only - stop a pending NFC tap-to-connect scan.
+    cancelTapToConnect: function (success, failure) {
+        cordova.exec(success, failure, "BluetoothSerial", "cancelTapToConnect", []);
+    },
+
     // Android only - return NFC support, power, foreground-dispatch, and last-tag status.
     getNfcStatus: function (success, failure) {
         cordova.exec(success, failure, "BluetoothSerial", "getNfcStatus", []);

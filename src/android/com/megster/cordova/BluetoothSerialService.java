@@ -449,6 +449,15 @@ public class BluetoothSerialService {
                 try {
                     // Read from the InputStream
                     bytes = mmInStream.read(buffer);
+                    if (bytes == -1) {
+                        Log.i(TAG, "Remote Bluetooth device closed the input stream");
+                        connectionLost();
+                        break;
+                    }
+                    if (bytes == 0) {
+                        continue;
+                    }
+
                     String data = new String(buffer, 0, bytes);
 
                     // Send the new data String to the UI Activity
@@ -465,8 +474,6 @@ public class BluetoothSerialService {
                 } catch (IOException e) {
                     Log.e(TAG, "disconnected", e);
                     connectionLost();
-                    // Start the service over to restart listening mode
-                    BluetoothSerialService.this.start();
                     break;
                 }
             }

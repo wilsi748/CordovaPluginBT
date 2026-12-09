@@ -69,6 +69,7 @@ public class BluetoothSerial extends CordovaPlugin {
     private static final String SET_NAME = "setName";
     private static final String SET_DISCOVERABLE = "setDiscoverable";
     private static final String TAP_TO_CONNECT = "tapToConnect";
+    private static final String CANCEL_TAP_TO_CONNECT = "cancelTapToConnect";
     private static final String GET_NFC_STATUS = "getNfcStatus";
 
     // callbacks
@@ -185,6 +186,10 @@ public class BluetoothSerial extends CordovaPlugin {
         } else if (action.equals(TAP_TO_CONNECT)) {
 
             tapToConnect(callbackContext);
+
+        } else if (action.equals(CANCEL_TAP_TO_CONNECT)) {
+
+            cancelTapToConnect(callbackContext);
 
         } else if (action.equals(GET_NFC_STATUS)) {
 
@@ -364,6 +369,39 @@ public class BluetoothSerial extends CordovaPlugin {
 
         nfcCallbackContext = callbackContext;
         startNfcForegroundDispatch();
+    }
+
+    private void cancelTapToConnect(final CallbackContext callbackContext) {
+        final Activity activity = cordova.getActivity();
+        final CallbackContext scanCallback;
+        synchronized (this) {
+            if (pendingBondCallback != null) {
+                callbackContext.error("Bluetooth pairing is in progress; NFC scan cannot be canceled yet.");
+                return;
+            }
+            scanCallback = nfcCallbackContext;
+            nfcCallbackContext = null;
+        }
+
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (nfcForegroundDispatchEnabled && nfcAdapter != null) {
+                    try {
+                        nfcAdapter.disableForegroundDispatch(activity);
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "Unable to cancel NFC foreground dispatch", e);
+                    }
+                }
+                nfcForegroundDispatchEnabled = false;
+                nfcDispatchPendingIntent = null;
+
+                if (scanCallback != null) {
+                    scanCallback.error("NFC tap-to-connect scan canceled because Bluetooth is connected.");
+                }
+                callbackContext.success();
+            }
+        });
     }
 
     private void startNfcForegroundDispatch() {

@@ -38,6 +38,7 @@ There are some [sample projects](https://github.com/don/BluetoothSerial/tree/mas
 
 - [bluetoothSerial.connect](#connect)
 - [bluetoothSerial.tapToConnect](#taptoconnect)
+- [bluetoothSerial.cancelTapToConnect](#canceltaptoconnect)
 - [bluetoothSerial.connectInsecure](#connectInsecure)
 - [bluetoothSerial.disconnect](#disconnect)
 - [bluetoothSerial.write](#write)
@@ -100,6 +101,14 @@ Use `getNfcStatus` to inspect NFC state on Android:
     bluetoothSerial.getNfcStatus(success, failure);
 
 It returns `supported`, `enabled`, `foregroundDispatchActive`, `tapToConnectPending`, `lastTagDetectedAt` (a Unix timestamp in milliseconds, or `0` if no tag has been detected since the app started), and `lastTagBluetoothAddress` (the Bluetooth address read from the most recent supported NFC tag, or `null`). `foregroundDispatchActive` confirms the plugin registered foreground NFC dispatch while the Cordova activity is active. The last tag fields help distinguish NFC read/address issues from Bluetooth connection failures.
+
+## cancelTapToConnect
+
+Stop a pending Android NFC tap-to-connect scan, for example after confirming that a Bluetooth connection is already active.
+
+    bluetoothSerial.cancelTapToConnect(success, failure);
+
+The success callback runs after foreground NFC dispatch has been stopped. If a scan was pending, its `tapToConnect` failure callback receives `NFC tap-to-connect scan canceled because Bluetooth is connected.` This method does not cancel Bluetooth pairing already in progress.
 
 ## connectInsecure
 

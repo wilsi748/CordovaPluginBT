@@ -1,3 +1,7 @@
+= 0.1.7 =
+Add Android cancelTapToConnect API and reconcile NFC scan state with Bluetooth connection state.
+Handle Bluetooth input stream EOF as a lost connection.
+
 = 0.x.x =
 Add hc02 Bluetooth BLE support #359
 
