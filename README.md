@@ -53,6 +53,7 @@ There are some [sample projects](https://github.com/don/BluetoothSerial/tree/mas
 - [bluetoothSerial.list](#list)
 - [bluetoothSerial.isEnabled](#isenabled)
 - [bluetoothSerial.isConnected](#isconnected)
+- [bluetoothSerial.getConnectedDevice](#getconnecteddevice)
 - [bluetoothSerial.readRSSI](#readrssi)
 - [bluetoothSerial.showBluetoothSettings](#showbluetoothsettings)
 - [bluetoothSerial.enable](#enable)
@@ -448,6 +449,20 @@ Function `isConnected` calls the success callback when connected to a peer and t
             console.log("Bluetooth is *not* connected");
         }
     );
+
+## getConnectedDevice
+
+Android only. Returns the address and name for the Bluetooth device connected to this plugin's serial session.
+
+    bluetoothSerial.getConnectedDevice(success, failure);
+
+The success callback receives a device object with `name`, `address`, and `id` fields. The failure callback is called when there is no active connection. This is useful when the app starts while the Bluetooth session is already connected and needs to restore the connected device identity.
+
+    bluetoothSerial.getConnectedDevice(function(device) {
+        console.log(device.name, device.address);
+    }, function(error) {
+        console.log(error);
+    });
 
 ## isEnabled
 

@@ -48,6 +48,7 @@ public class BluetoothSerialService {
     private AcceptThread mInsecureAcceptThread;
     private ConnectThread mConnectThread;
     private ConnectedThread mConnectedThread;
+    private BluetoothDevice mConnectedDevice;
     private int mState;
 
     // Constants that indicate the current connection state
@@ -84,6 +85,11 @@ public class BluetoothSerialService {
         return mState;
     }
 
+    /** Return the remote device for the active connection, if any. */
+    public synchronized BluetoothDevice getConnectedDevice() {
+        return mState == STATE_CONNECTED ? mConnectedDevice : null;
+    }
+
     /**
      * Start the chat service. Specifically start AcceptThread to begin a
      * session in listening (server) mode. Called by the Activity onResume() */
@@ -95,6 +101,7 @@ public class BluetoothSerialService {
 
         // Cancel any thread currently running a connection
         if (mConnectedThread != null) {mConnectedThread.cancel(); mConnectedThread = null;}
+        mConnectedDevice = null;
 
         setState(STATE_NONE);
 
@@ -119,6 +126,8 @@ public class BluetoothSerialService {
      */
     public synchronized void connect(BluetoothDevice device, boolean secure) {
         if (D) Log.d(TAG, "connect to: " + device);
+
+        mConnectedDevice = null;
 
         // Cancel any thread attempting to make a connection
         if (mState == STATE_CONNECTING) {
@@ -161,6 +170,7 @@ public class BluetoothSerialService {
         // Start the thread to manage the connection and perform transmissions
         mConnectedThread = new ConnectedThread(socket, socketType);
         mConnectedThread.start();
+        mConnectedDevice = device;
 
         // Send the name of the connected device back to the UI Activity
         Message msg = mHandler.obtainMessage(BluetoothSerial.MESSAGE_DEVICE_NAME);
@@ -187,6 +197,7 @@ public class BluetoothSerialService {
             mConnectedThread.cancel();
             mConnectedThread = null;
         }
+        mConnectedDevice = null;
 
         if (mSecureAcceptThread != null) {
             mSecureAcceptThread.cancel();

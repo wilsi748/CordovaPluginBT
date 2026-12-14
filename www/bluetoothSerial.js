@@ -42,6 +42,11 @@ module.exports = {
         cordova.exec(success, failure, "BluetoothSerial", "isConnected", []);
     },
 
+    // Android only - return the address and name for the active connection.
+    getConnectedDevice: function (success, failure) {
+        cordova.exec(success, failure, "BluetoothSerial", "getConnectedDevice", []);
+    },
+
     // the number of bytes of data available to read is passed to the success function
     available: function (success, failure) {
         cordova.exec(success, failure, "BluetoothSerial", "available", []);

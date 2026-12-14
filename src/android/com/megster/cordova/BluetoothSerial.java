@@ -60,6 +60,7 @@ public class BluetoothSerial extends CordovaPlugin {
     private static final String UNSUBSCRIBE_RAW = "unsubscribeRaw";
     private static final String IS_ENABLED = "isEnabled";
     private static final String IS_CONNECTED = "isConnected";
+    private static final String GET_CONNECTED_DEVICE = "getConnectedDevice";
     private static final String CLEAR = "clear";
     private static final String SETTINGS = "showBluetoothSettings";
     private static final String ENABLE = "enable";
@@ -266,6 +267,15 @@ public class BluetoothSerial extends CordovaPlugin {
 
             if (bluetoothSerialService.getState() == BluetoothSerialService.STATE_CONNECTED) {
                 callbackContext.success();
+            } else {
+                callbackContext.error("Not connected.");
+            }
+
+        } else if (action.equals(GET_CONNECTED_DEVICE)) {
+
+            BluetoothDevice connectedDevice = bluetoothSerialService.getConnectedDevice();
+            if (connectedDevice != null) {
+                callbackContext.success(deviceToJSON(connectedDevice));
             } else {
                 callbackContext.error("Not connected.");
             }
@@ -697,6 +707,7 @@ public class BluetoothSerial extends CordovaPlugin {
         return action.equals(LIST)
             || action.equals(CONNECT)
             || action.equals(CONNECT_INSECURE)
+            || action.equals(GET_CONNECTED_DEVICE)
             || action.equals(DISCOVER_UNPAIRED)
             || action.equals(TAP_TO_CONNECT)
             || action.equals(ENABLE)
