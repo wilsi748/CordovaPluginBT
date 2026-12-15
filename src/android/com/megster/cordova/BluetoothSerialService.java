@@ -90,6 +90,20 @@ public class BluetoothSerialService {
         return mState == STATE_CONNECTED ? mConnectedDevice : null;
     }
 
+    /** Return true only when no connection attempt or connection is active. */
+    public synchronized boolean isIdle() {
+        return mState == STATE_NONE;
+    }
+
+    /** Start a connection only if the service is still idle. */
+    public synchronized boolean connectIfIdle(BluetoothDevice device, boolean secure) {
+        if (mState != STATE_NONE) {
+            return false;
+        }
+        connect(device, secure);
+        return true;
+    }
+
     /**
      * Start the chat service. Specifically start AcceptThread to begin a
      * session in listening (server) mode. Called by the Activity onResume() */
@@ -139,8 +153,8 @@ public class BluetoothSerialService {
 
         // Start the thread to connect with the given device
         mConnectThread = new ConnectThread(device, secure);
-        mConnectThread.start();
         setState(STATE_CONNECTING);
+        mConnectThread.start();
     }
 
     /**

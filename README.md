@@ -38,6 +38,7 @@ There are some [sample projects](https://github.com/don/BluetoothSerial/tree/mas
 
 - [bluetoothSerial.connect](#connect)
 - [bluetoothSerial.tapToConnect](#taptoconnect)
+- [bluetoothSerial.setNfcConnectAllowed](#setnfcconnectallowed)
 - [bluetoothSerial.cancelTapToConnect](#canceltaptoconnect)
 - [bluetoothSerial.connectInsecure](#connectInsecure)
 - [bluetoothSerial.disconnect](#disconnect)
@@ -91,25 +92,37 @@ For Windows Phone, `connect` takes a MAC address of the remote device. The MAC a
 
 ## tapToConnect
 
-Read a supported NFC tag, pair with its Bluetooth device if needed, and connect using a secure Bluetooth serial connection. Android only.
+Start an Android tap-event listener. Foreground NFC dispatch is managed with the Activity lifecycle and is active whenever the app is resumed, even before `tapToConnect` is called. Each supported tag is paired if needed only when `setNfcConnectAllowed(true)` is active. If the Bluetooth serial service is idle, the plugin securely connects to that device; if a connection or connection attempt is already active, it leaves that connection alone.
 
     bluetoothSerial.tapToConnect(connectSuccess, connectFailure);
 
-The callback behaves like `connect`: success is called when the Bluetooth connection is established; failure is called if NFC reading, pairing, or connecting fails. The app must be in the foreground. This supports NDEF records containing a Bluetooth MAC address, including Zebra-style `mB=001122AABBCC` values. If the device is not already bonded, the plugin requests Android Bluetooth pairing and starts the secure serial connection after bonding succeeds. This reads the tag's Bluetooth address and uses Android bonding; it does not implement Bluetooth NFC out-of-band pairing.
+The success callback is a persistent event listener and can be called more than once. It remains active until `cancelTapToConnect()` is called. A new connection produces an event such as `{ "event": "connected", "device": { "name": "Printer", "address": "00:11:22:AA:BB:CC", "id": "00:11:22:AA:BB:CC" } }`. If connection actions are disabled, the callback receives a `tap` event without pairing or connecting. If another device is already connected or connecting, no new connection is started; after pairing if allowed, the callback receives a `tap` event with the tapped device and connection state. Read/tag/pair/connect errors are delivered as `{ "event": "error", "message": "..." }` through the success callback so the listener stays active. This supports NDEF records containing a Bluetooth MAC address, including Zebra-style `mB=001122AABBCC` values. It reads the tag's Bluetooth address and uses Android bonding; it does not implement Bluetooth NFC out-of-band pairing.
 
 Use `getNfcStatus` to inspect NFC state on Android:
 
     bluetoothSerial.getNfcStatus(success, failure);
 
-It returns `supported`, `enabled`, `foregroundDispatchActive`, `tapToConnectPending`, `lastTagDetectedAt` (a Unix timestamp in milliseconds, or `0` if no tag has been detected since the app started), and `lastTagBluetoothAddress` (the Bluetooth address read from the most recent supported NFC tag, or `null`). `foregroundDispatchActive` confirms the plugin registered foreground NFC dispatch while the Cordova activity is active. The last tag fields help distinguish NFC read/address issues from Bluetooth connection failures.
+It returns `supported`, `enabled`, `foregroundDispatchActive`, `tapToConnectPending` (true while the tap-event listener or pairing is active), `nfcConnectAllowed`, `lastTagDetectedAt` (a Unix timestamp in milliseconds, or `0` if no tag has been detected since the app started), and `lastTagBluetoothAddress` (the Bluetooth address read from the most recent supported NFC tag, or `null`). `foregroundDispatchActive` confirms the plugin registered foreground NFC dispatch while the Cordova activity is active. The last tag fields help distinguish NFC read/address issues from Bluetooth connection failures.
+
+## setNfcConnectAllowed
+
+Android only. Allow or block NFC taps from initiating Bluetooth pairing or a connection. The default is `false`; NFC dispatch still intercepts tags, and the persistent `tapToConnect` listener can report them to the app.
+
+    bluetoothSerial.setNfcConnectAllowed(allowed, success, failure);
+
+Set it to `true` while the printer app is active and back to `false` when leaving it. With the gate off, a tap emits a `tap` event but does not pair or connect.
+
+    bluetoothSerial.setNfcConnectAllowed(true, function() {
+        console.log("NFC connection actions enabled");
+    }, failure);
 
 ## cancelTapToConnect
 
-Stop a pending Android NFC tap-to-connect scan, for example after confirming that a Bluetooth connection is already active.
+Stop the persistent Android tap-event callback when the app no longer needs tap details. Foreground dispatch remains active to keep tags from being routed to the browser.
 
     bluetoothSerial.cancelTapToConnect(success, failure);
 
-The success callback runs after foreground NFC dispatch has been stopped. If a scan was pending, its `tapToConnect` failure callback receives `NFC tap-to-connect scan canceled because Bluetooth is connected.` This method does not cancel Bluetooth pairing already in progress.
+The success callback runs after the tap-event callback has been cleared. Its failure callback receives `NFC tap-to-connect scan canceled because Bluetooth is connected.` This method does not turn off foreground dispatch or cancel Bluetooth pairing already in progress.
 
 ## connectInsecure
 

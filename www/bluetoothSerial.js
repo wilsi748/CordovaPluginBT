@@ -10,7 +10,7 @@ module.exports = {
         cordova.exec(success, failure, "BluetoothSerial", "connectInsecure", [macAddress]);
     },
 
-    // Android only - read a Zebra NFC tag, pair if needed, then connect securely.
+    // Android only - listen for NFC taps, pair as needed, and connect only when idle.
     tapToConnect: function (success, failure) {
         cordova.exec(success, failure, "BluetoothSerial", "tapToConnect", []);
     },
@@ -23,6 +23,11 @@ module.exports = {
     // Android only - return NFC support, power, foreground-dispatch, and last-tag status.
     getNfcStatus: function (success, failure) {
         cordova.exec(success, failure, "BluetoothSerial", "getNfcStatus", []);
+    },
+
+    // Android only - allow NFC taps to pair/connect while the printer app is active.
+    setNfcConnectAllowed: function (allowed, success, failure) {
+        cordova.exec(success, failure, "BluetoothSerial", "setNfcConnectAllowed", [Boolean(allowed)]);
     },
 
     disconnect: function (success, failure) {
