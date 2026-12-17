@@ -589,7 +589,7 @@ public class BluetoothSerial extends CordovaPlugin {
             event.put("device", deviceToJSON(device));
             event.put("bonded", bonded);
             event.put("connected", connected);
-            event.put("connecting", nfcConnectionAttemptPending);
+            event.put("connecting", isNfcConnectionAttemptPending());
             event.put("connectionStarted", connectionStarted);
             sendNfcListenerEvent(event);
         } catch (JSONException e) {
@@ -628,12 +628,21 @@ public class BluetoothSerial extends CordovaPlugin {
         status.put("foregroundDispatchActive", nfcForegroundDispatchEnabled);
         status.put("tapToConnectPending", nfcCallbackContext != null || pendingBondCallback != null);
         status.put("nfcConnectAllowed", nfcConnectAllowed);
-        status.put("nfcConnectionAttemptPending", nfcConnectionAttemptPending);
+        status.put("nfcConnectionAttemptPending", isNfcConnectionAttemptPending());
         status.put("bluetoothConnected", bluetoothSerialService.getState()
             == BluetoothSerialService.STATE_CONNECTED);
         status.put("lastTagDetectedAt", lastNfcTagDetectedAt);
         status.put("lastTagBluetoothAddress", lastNfcBluetoothAddress);
         return status;
+    }
+
+    private boolean isNfcConnectionAttemptPending() {
+        // Keep this true across the short transition from Android bonding to
+        // BluetoothSerialService.connectIfIdle(). During that transition the
+        // bond callback has cleared, but the connection callback/state may not
+        // yet be set. A concurrent tap must still know the original attempt is
+        // in progress.
+        return nfcConnectionAttemptPending;
     }
 
     private String extractMacFromNdef(NdefMessage message) {
