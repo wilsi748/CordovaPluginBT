@@ -10,7 +10,8 @@ module.exports = {
         cordova.exec(success, failure, "BluetoothSerial", "connectInsecure", [macAddress]);
     },
 
-    // Android only - listen for NFC taps, pair as needed, and connect only when idle.
+    // Android only - listen for NFC taps and pair unpaired devices. The app
+    // decides whether to connect after receiving a tap for a paired device.
     tapToConnect: function (success, failure) {
         cordova.exec(success, failure, "BluetoothSerial", "tapToConnect", []);
     },
