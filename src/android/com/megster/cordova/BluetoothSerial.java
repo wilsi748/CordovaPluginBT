@@ -533,11 +533,10 @@ public class BluetoothSerial extends CordovaPlugin {
     }
 
     private void handleNfcDevice(BluetoothDevice device, CallbackContext callback) {
-        boolean connectWhenReady = bluetoothSerialService.isIdle();
         try {
+            int connectionState = bluetoothSerialService.getState();
             boolean bonded = device.getBondState() == BluetoothDevice.BOND_BONDED;
-            boolean connected = bluetoothSerialService.getState()
-                == BluetoothSerialService.STATE_CONNECTED;
+            boolean connected = connectionState == BluetoothSerialService.STATE_CONNECTED;
 
             // Keep intercepting tags globally, but only pair/connect while the
             // printer app has explicitly enabled NFC connection behavior.
@@ -546,12 +545,13 @@ public class BluetoothSerial extends CordovaPlugin {
                 return;
             }
 
-            if (pendingBondCallback != null) {
+            if (pendingBondCallback != null
+                    || connectionState == BluetoothSerialService.STATE_CONNECTING) {
                 sendNfcTapEvent(device, bonded, connected, false);
                 return;
             }
             if (bonded) {
-                if (connectWhenReady) {
+                if (bluetoothSerialService.isIdle()) {
                     if (!connectToDeviceIfIdle(device, true, callback)) {
                         sendNfcTapEvent(device, true,
                             bluetoothSerialService.getState() == BluetoothSerialService.STATE_CONNECTED,
@@ -562,7 +562,10 @@ public class BluetoothSerial extends CordovaPlugin {
                         == BluetoothSerialService.STATE_CONNECTED, false);
                 }
             } else {
-                beginBonding(device, true, callback, connectWhenReady, true);
+                // Pairing is its own user step. A later NFC tap starts the
+                // Bluetooth connection after Android has completed bonding.
+                // Pairing a new printer does not replace an active connection.
+                beginBonding(device, true, callback, true);
             }
         } catch (SecurityException e) {
             sendNfcListenerError("Bluetooth connect permission is not granted.");
@@ -589,11 +592,25 @@ public class BluetoothSerial extends CordovaPlugin {
             event.put("device", deviceToJSON(device));
             event.put("bonded", bonded);
             event.put("connected", connected);
-            event.put("connecting", isNfcConnectionAttemptPending());
+            event.put("connecting", isNfcConnectionAttemptPending()
+                || bluetoothSerialService.getState() == BluetoothSerialService.STATE_CONNECTING);
             event.put("connectionStarted", connectionStarted);
             sendNfcListenerEvent(event);
         } catch (JSONException e) {
             sendNfcListenerError("Could not describe the NFC device.");
+        }
+    }
+
+    private void sendNfcPairedEvent(BluetoothDevice device) {
+        JSONObject event = new JSONObject();
+        try {
+            event.put("event", "paired");
+            event.put("device", deviceToJSON(device));
+            event.put("connected", bluetoothSerialService.getState()
+                == BluetoothSerialService.STATE_CONNECTED);
+            sendNfcListenerEvent(event);
+        } catch (JSONException e) {
+            sendNfcListenerError("Could not describe the paired NFC device.");
         }
     }
 
@@ -683,7 +700,6 @@ public class BluetoothSerial extends CordovaPlugin {
 
     private void beginBonding(final BluetoothDevice device, final boolean secure,
                               final CallbackContext callbackContext,
-                              final boolean connectWhenReady,
                               final boolean nfcListenerCallback) {
         final Activity activity = cordova.getActivity();
         synchronized (this) {
@@ -723,21 +739,9 @@ public class BluetoothSerial extends CordovaPlugin {
                 if (state == BluetoothDevice.BOND_BONDED) {
                     finishBonding();
                     boolean listenerStillActive = callbackContext == nfcCallbackContext;
-                    if (connectWhenReady && nfcConnectAllowed) {
-                        CallbackContext activeListener = listenerStillActive ? callbackContext : null;
-                        if (!connectToDeviceIfIdle(device, secure, activeListener)) {
-                            nfcConnectionAttemptPending = false;
-                            if (listenerStillActive) {
-                                sendNfcListenerError("Bluetooth connection could not be started.");
-                            }
-                        }
-                    } else {
-                        nfcConnectionAttemptPending = false;
-                        if (nfcListenerCallback && listenerStillActive) {
-                            sendNfcTapEvent(device, true,
-                                bluetoothSerialService.getState() == BluetoothSerialService.STATE_CONNECTED,
-                                false);
-                        }
+                    nfcConnectionAttemptPending = false;
+                    if (nfcListenerCallback && listenerStillActive) {
+                        sendNfcPairedEvent(device);
                     }
                 } else if (state == BluetoothDevice.BOND_NONE
                         && previousState == BluetoothDevice.BOND_BONDING) {
@@ -779,10 +783,8 @@ public class BluetoothSerial extends CordovaPlugin {
         };
         bondHandler.postDelayed(bondTimeoutRunnable, 60000);
 
-        if (nfcListenerCallback && connectWhenReady) {
+        if (nfcListenerCallback) {
             nfcConnectionAttemptPending = true;
-            // Report the pairing phase before Android can deliver the bond
-            // state broadcast on another thread.
             sendNfcConnectionProgress(device, "pairing");
         }
 
@@ -800,21 +802,9 @@ public class BluetoothSerial extends CordovaPlugin {
                     // Handle a device that completed bonding before the broadcast arrived.
                     finishBonding();
                     boolean listenerStillActive = callbackContext == nfcCallbackContext;
-                    if (connectWhenReady && nfcConnectAllowed) {
-                        CallbackContext activeListener = listenerStillActive ? callbackContext : null;
-                        if (!connectToDeviceIfIdle(device, secure, activeListener)) {
-                            nfcConnectionAttemptPending = false;
-                            if (listenerStillActive) {
-                                sendNfcListenerError("Bluetooth connection could not be started.");
-                            }
-                        }
-                    } else {
-                        nfcConnectionAttemptPending = false;
-                        if (nfcListenerCallback && listenerStillActive) {
-                            sendNfcTapEvent(device, true,
-                                bluetoothSerialService.getState() == BluetoothSerialService.STATE_CONNECTED,
-                                false);
-                        }
+                    nfcConnectionAttemptPending = false;
+                    if (nfcListenerCallback && listenerStillActive) {
+                        sendNfcPairedEvent(device);
                     }
                 }
             }
